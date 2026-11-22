@@ -1,399 +1,348 @@
-// =============================================================================
-//  dewalt_20v_negative.scad
-//
-//  Solid NEGATIVE of the DeWalt 20V MAX pack's tool-side interface.
-//  difference() this out of your adapter body to get the female pocket.
-//
-//  Reverse-engineered from  dewalt_battery_dock_r0.step  (tool-side receptacle,
-//  "battery dock v7", Autodesk / ST-Developer, 2022-06-15). Feature planes were
-//  recovered by ray-casting the tessellated solid and bisecting each face to
-//  ~1e-4 mm, so the constants below are the dock's real planes, not estimates.
-//
-//  ---------------------------------------------------------------------------
-//  COORDINATE FRAME  -- identical to the STEP frame, so every constant here is
-//  traceable 1:1 to a measured plane and there is no transform to get wrong.
-//
-//     +X  = width. The pack is symmetric about X = 0.
-//     +Y  = height. The pack's top deck sits at Y = +0.500; features rise into
-//           +Y and the pack body hangs below into -Y.
-//     +Z  = slide axis. The pack is WITHDRAWN toward +Z and SEATS toward -Z.
-//           Terminals land at Z ~ -51.8; the pack bottoms out at Z = -58.010.
-//
-//  ...but that is the MEASUREMENT frame only. It is Y-up, and every BOSL2 body
-//  is Z-up, so emitting it raw left the part permanently 90 deg out and you had
-//  to hand-rotate it -- which defeats the point of an anchor. The module now
-//  applies rot([90,0,0]) internally, at the very end, so what comes OUT is:
-//
-//     +X  = width          (unchanged)
-//     +Z  = UP             pack's height. Deck at Z = +0.500.
-//     -Y  = FRONT          the mouth. The pack is withdrawn toward FRONT and
-//                          seats toward BACK.
-//
-//  So UP/DOWN/FRONT/BACK/LEFT/RIGHT all now mean what they say, and
-//      difference() { body(); dewalt_20v_negative(anchor="mouth"); }
-//  needs no rotate() of its own.
-//
-//  The constants below stay in the measurement frame so each one remains
-//  traceable to a measured plane; the single rotation lives in one place.
-//  ---------------------------------------------------------------------------
-//
-//  WHAT THIS SOLID IS
-//  It is the pack's SWEPT volume -- the space the pack occupies plus the space
-//  it sweeps through on the way in. That is exactly the void inside the dock,
-//  so differencing it reproduces the dock's pocket. Single closed manifold
-//  solid (verified: genus 0), one union, no separate bodies.
-//
-//  NOT included, deliberately: the large cavity above Y = 1.5 in the terminal
-//  zone. That volume belongs to the TOOL's contact block, not to the pack;
-//  modelling it would gouge a hole through your adapter for no reason.
-// =============================================================================
+/*
+ * DeWalt 20V MAX battery interface
+ * hosl
+ *
+ * Tool-side interface for DeWalt 20V MAX slide packs: the pocket a pack slides
+ * into, and seats for the two power terminals.
+ *
+ *   dewalt_20v_negative()      the pack's swept volume: difference() it out of
+ *                              a body to get the pocket (rails, latch catch).
+ *   dewalt_20v_terminal_cut()  seats for two male blade tabs (B+ / B-) reaching
+ *                              down into the pack: stop, clip window, release
+ *                              slot, room for the crimp. Same frame and anchors
+ *                              as the negative -- call both with one anchor.
+ *   dewalt_tab_6_3()           description of the blade tab the seats are for.
+ *
+ * Geometry reverse-engineered from a third-party dock STEP ("battery dock v7",
+ * 2022). Provenance, measurements, verification tooling and a regression
+ * fixture are in "dewalt 20v.md" next to this file. Only B+/B- are broken out;
+ * many genuine tools also need the middle pins faked (see the notes).
+ *
+ * Requires BOSL2, which this file includes itself, so use include, not use:
+ *
+ *   include <hosl/dewalt 20v.scad>
+ *
+ *   difference() {
+ *       cuboid([60, 80, 25], anchor = FRONT + BOTTOM);
+ *       dewalt_20v_negative(anchor = "mouth");
+ *       dewalt_20v_terminal_cut(blade_depth = 7.5, anchor = "mouth");
+ *   }
+ *
+ * FRAME (what comes out): +Z up, pack's top deck at Z = 0.5 in the "step"
+ * frame; -Y is the mouth, the pack seats toward +Y; X is symmetric. Anchor
+ * "mouth" = centreline x mating face x entry face: snap it to the front-bottom
+ * edge of your body. Constants below are in the measurement frame (Y up, Z
+ * along the slide, mouth toward +Z) so each one maps 1:1 to a measured plane;
+ * the one rotation lives in _dw20_place().
+ */
 
 include <BOSL2/std.scad>
 
-// =============================================================================
-//  TUNE
-// =============================================================================
-
-// --- global fit -------------------------------------------------------------
-// The source geometry is a DOCK, so it ALREADY contains DeWalt's own running
-// clearance around the pack. clearance = 0 therefore gives a correct sliding
-// fit and reproduces the dock exactly. Raise it only to buy back printer
-// tolerance (0.10-0.20 is usually plenty on FDM). It is applied outward on
-// every face, so the pocket only ever gets roomier -- never tighter.
-clearance = 0.0;
-
-// --- open ends --------------------------------------------------------------
-// The pocket is open at the front and at the bottom; the pack continues past
-// both. These push the negative beyond your adapter's faces so the boolean
-// cuts clean. Set them to the dock's own faces (12.170 / -9.922) to reproduce
-// the dock exactly instead.
-front_extend_z       =  14.000; // dock's front face is at Z = +12.170
-bottom_extend_y      = -14.000; // dock's bottom face is at Y =  -9.922
-
-// --- overall ----------------------------------------------------------------
-interface_width      =  51.038; // EXACT  full width across the rail band
-back_stop_z          = -58.010; // EXACT  pocket back wall; the pack seats here
-
-// --- lower slot (the pack's neck, below the rails) ---------------------------
-slot_half_x          =  18.069; // EXACT  X plane
-slot_floor_y         =  -9.922; // EXACT  Y plane -- dock's bottom face
-
-// --- rail band (the pack's T-flange / undercut) ------------------------------
-// Cross-section is a T: a 36.14-wide neck below, a 51.04-wide flange above.
-// NOTE: +/-22.331 and +/-25.519 are NOT the two walls of a narrow channel --
-// they are the same flange at two different Z stations. The flange is full
-// width in front of rail_step_z and steps in behind it.
-rail_floor_y         =  -5.072; // EXACT  Y plane -- underside of the flange
-rail_top_y           =   0.500; // EXACT  Y plane -- pack's top deck
-rail_half_x          =  25.519; // EXACT  X plane -- full flange half-width
-rail_step_z          = -36.028; // EXACT  Z plane -- flange narrows behind this
-rail_mid_half_x      =  22.331; // EXACT  X plane -- narrowed flange
-rail_nose_front_z    = -47.045; // EXACT  Z plane -- foot of the 45 deg nose
-rail_nose_back_z     = -51.307; // EXACT  Z plane -- tip of the flange nose
-
-// --- lower-slot mouth relief (lead-in) ---------------------------------------
-// Two independent reliefs open the mouth of the neck out to full flange width:
-//   * a 45 deg chamfer along the bottom corners, over flare_back_z..flare_front_z
-//   * a steep ramp just under the flange, easing the neck out to rail_half_x
-// Neither is fit-critical (both sit outside the seated pack), but both are in
-// the dock, so they are reproduced here.
-lead_in              = true;    // false gives a plain prismatic lower slot
-flare_back_z         = -26.063; // EXACT  Z plane
-flare_front_z        = -15.313; // EXACT  Z plane
-chamfer_start_y      =  -7.215; // EXACT  Y where the 45 deg chamfer begins
-mouth_ramp_top_z     = -18.752; // EXACT  ramp Z at y = rail_floor_y
-mouth_ramp_end_y     =  -6.418; // EXACT  Y where the ramp meets flare_front_z
-mouth_ramp_slope     =   1.8868;// EXACT  dZ per unit drop in Y
-
-// --- terminals --------------------------------------------------------------
-// MEASURED REALITY: this dock has exactly TWO openings through the Y = 0.500
-// deck, at X = +/-11.498 -- B+ and B-. The middle pins (TH / ID / cell-balance)
-// are NOT broken out by this dock. If your adapter needs them, add their centres
-// to terminal_slot_x; they are evenly spaced across the same terminal_zone_z.
-terminal_slot_x      = [-11.498, 11.498]; // EXACT  slot centres
-terminal_slot_w      =   0.950;           // EXACT  blade thickness
-terminal_zone_z      = [-55.010, -48.510];// EXACT  Z extent of the slots
-terminal_slot_top_y  =   1.500;           // EXACT  top of the thin slot, i.e.
-                                          // the deck thickness. This is the
-                                          // SLAT that retains the spade
-                                          // terminal: it spans rail_top_y..here
-                                          // (1.0 mm as measured). Raise it to
-                                          // print a beefier slat; the wire bore
-                                          // above starts wherever this ends.
+module __end_customizer_options__() { }
 
 // =============================================================================
-//  ADDED FEATURES -- deliberately NOT present in the source dock.
-//  Set entry_chamfer = 0 and terminal_bore = false to get back the exact
-//  dock-derived negative.
+//  Measured constants -- measurement frame. EXACT = bisected off the dock mesh
+//  to ~1e-4 mm. Internal: not meant to be changed by callers.
 // =============================================================================
 
-// --- insertion lead-in ------------------------------------------------------
-// The dock has NO chamfer at its mouth: the pocket walls run dead straight to
-// the front face at +/-25.519. That is fine in injection-moulded nylon and
-// unpleasant in printed plastic, so this flares the mouth at 45 deg.
-// Put entry_face_z at YOUR adapter's front face -- the flare is cut back from
-// it, and everything in front of it is oversized (harmlessly, it is outside
-// your body anyway).
-entry_chamfer        =   1.200; // ADDED  45 deg lead-in depth. 0 disables.
-entry_face_z         =  12.170; // dock's own front face
+_dw20_rail_half_x      =  25.519;  // EXACT  flange half-width (front part)
+_dw20_rail_mid_half_x  =  22.331;  // EXACT  flange half-width behind the step
+_dw20_rail_step_z      = -36.028;  // EXACT  flange narrows behind this
+_dw20_rail_nose_front  = -47.045;  // EXACT  foot of the 45 deg nose
+_dw20_rail_nose_back   = -51.307;  // EXACT  tip of the flange nose
+_dw20_rail_floor_y     =  -5.072;  // EXACT  underside of the flange
+_dw20_deck_y           =   0.500;  // EXACT  pack's top deck
+_dw20_slot_half_x      =  18.069;  // EXACT  neck below the flange
+_dw20_slot_floor_y     =  -9.922;  // EXACT  mating face (dock's bottom face)
+_dw20_back_stop_z      = -58.010;  // EXACT  pack seats here
+_dw20_entry_face_z     =  12.170;  // EXACT  dock's front face
 
-// --- terminal bores ---------------------------------------------------------
-// Clearance above each blade for a female spade terminal and its wire.
-// IMPORTANT: the bore starts at terminal_slot_top_y, i.e. it sits ON TOP of the
-// retaining slat -- it must not eat into it, or the deck loses the thin slot
-// that locates and holds the spade. Slat below, round bore above.
-terminal_bore        = true;    // ADDED
-terminal_bore_d      =   7.000; // ADDED  spade body + wire
-terminal_bore_top_y  =  20.000; // ADDED  run it past your adapter's top face
+_dw20_flare_back_z     = -26.063;  // EXACT  mouth reliefs (outside the seated pack)
+_dw20_flare_front_z    = -15.313;  // EXACT
+_dw20_chamfer_start_y  =  -7.215;  // EXACT
+_dw20_mouth_ramp_top_z = -18.752;  // EXACT
+_dw20_mouth_ramp_end_y =  -6.418;  // EXACT
+_dw20_mouth_ramp_slope =   1.8868; // EXACT  dZ per unit drop in Y
 
-// --- latch catch ------------------------------------------------------------
-// A wedge pocket in the deck: 45 deg cam ramp at the back so the latch rides
-// down on insertion, near-vertical retention face at the front.
-latch_half_x         =  11.845; // EXACT  X plane
-latch_top_y          =   5.330; // EXACT  Y plane -- flat roof of the pocket
-latch_back_z         =  -6.473; // EXACT  Z plane -- foot of the cam ramp
-latch_face_z         =   0.250; // EXACT  Z plane -- THE RETENTION FACE. This is
-                                // what stops the pack pulling back out.
-latch_ramp_start_y   =   1.377; // EXACT  Y where the cam ramp leaves the wall
-latch_ramp_slope     =   1.050; // EXACT  dZ/dY of the cam ramp
-latch_face_top_y     =   4.549; // EXACT  Y where the retention face chamfers
-latch_face_slope     =   1.000; // EXACT  dZ/dY of that chamfer
+_dw20_latch_half_x     =  11.845;  // EXACT  latch catch in the deck
+_dw20_latch_top_y      =   5.330;  // EXACT  flat roof
+_dw20_latch_back_z     =  -6.473;  // EXACT  foot of the cam ramp
+_dw20_latch_face_z     =   0.250;  // EXACT  RETENTION FACE
+_dw20_latch_ramp_y0    =   1.377;  // EXACT  ramp leaves the wall
+_dw20_latch_ramp_slope =   1.050;  // EXACT  NOT 45 deg -- see notes s4
+_dw20_latch_face_top_y =   4.549;  // EXACT  retention face chamfers above
+_dw20_latch_face_slope =   1.000;  // EXACT
+
+_dw20_term_x           =  11.498;  // EXACT  B+/B- slot centres at +/- this
+_dw20_term_z           = -51.760;  // EXACT  centre of the dock's terminal slots
+                                   //        (-55.010 .. -48.510)
 
 // =============================================================================
-//  MODULE
+//  Blade tab
 // =============================================================================
 
-// -----------------------------------------------------------------------------
-//  ANCHORS
-//
-//  Anchor points are named in the MEASUREMENT frame below but are emitted in
-//  the Z-up frame (see COORDINATE FRAME) -- no rotate() needed at the call site.
-//
-//  THE ONE YOU PROBABLY WANT IS "mouth".
-//  It is the centreline point where the MATING FACE meets the ENTRY FACE:
-//      X = 0            pack's symmetry plane
-//      mating face      slot_floor_y (-9.922): the face your adapter's underside
-//                       sits on, pack's 10.42 mm tongue coming up through it.
-//                       Emitted as the part's DOWN face.
-//      entry face       entry_face_z: the face the pack slides in through.
-//                       Emitted as the part's FRONT face.
-//  Snap that to the front-bottom edge of your body and the pocket is placed.
-//
-//  NOTE the mating face is NOT the bottom of this solid. bottom_extend_y
-//  (-14.000) deliberately overshoots it by 4.078 mm so the boolean cuts clean
-//  instead of leaving a skin, so a plain BOTTOM anchor would sit 4 mm too low.
-//  "mouth" and "backstop" name slot_floor_y explicitly and are unaffected.
-//
-//  Usage -- BOSL2 body, pack entering through its FRONT face:
-//
-//      difference() {
-//          cube([100, 120, 20], anchor = FRONT + BOTTOM);
-//          dewalt_20v_negative(anchor = "mouth");
-//      }
-//
-//  The pocket's mating face lands on the body's underside (Z = 0) and its mouth
-//  on the body's front face (Y = 0); the pack seats toward +Y, into the body.
-//  If your body's front-bottom-centre is elsewhere, one translate() puts it
-//  there -- no arithmetic on your side.
-//
-//  Full list: "step" (the STEP origin point) "mouth" "backstop" "deck"
-//             "latch-face" "terminal-l" "terminal-r"
-// -----------------------------------------------------------------------------
+// A 6.3 mm male tab made for connector housings: flat blade, shoulder "wings"
+// at its root (they stop it), a spring "lance" punched out of the blade near
+// the root (it springs into a window and stops it pulling back), crimp barrel
+// behind. Defaults measured off the tab used in the Huskie adapter (2026).
+//   blade_l          tip -> underside of the wings
+//   lance_tip        tip -> free end of the lance (points back toward the barrel)
+//   lance_root       tip -> where the lance leaves the blade (start of its window)
+//   lance_same_side  lance sticks out on the same side as the crimp barrel
+//   body_*           neck + crimped barrel + wire, behind the wings
+function dewalt_tab_6_3(
+    blade_w = 6.4, blade_t = 0.8, blade_l = 14.0,
+    wing_w = 8.0, wing_h = 1.5,
+    lance_w = 2.4, lance_tip = 13.6, lance_root = 8.2, lance_out = 1.2,
+    lance_same_side = true,
+    body_w = 4.5, body_t = 4.0, body_l = 10.0
+) = struct_set([], [
+    "blade_w", blade_w, "blade_t", blade_t, "blade_l", blade_l,
+    "wing_w", wing_w, "wing_h", wing_h,
+    "lance_w", lance_w, "lance_tip", lance_tip, "lance_root", lance_root,
+    "lance_out", lance_out, "lance_same_side", lance_same_side,
+    "body_w", body_w, "body_t", body_t, "body_l", body_l,
+]);
 
-module dewalt_20v_negative(clearance = clearance,
+// Deepest the blade may reach into the pack: everything below the deck must be
+// plain blade, so the lance and its window stay in the adapter.
+function dewalt_tab_max_depth(tab, margin = 0.5) = struct_val(tab, "lance_root") - margin;
+
+// Height of the pack's top deck above the mating face (the face your body's
+// underside sits on): the pocket's ceiling, 10.422.
+function dewalt_20v_deck_height() = _dw20_deck_y - _dw20_slot_floor_y;
+
+// Terminal positions relative to the "mouth" anchor: [half-spacing in X,
+// distance from the entry face into the body]. The tabs sit at
+// [+/-x, distance] from the mouth, on the deck.
+function dewalt_20v_terminal_pos() = [_dw20_term_x, _dw20_entry_face_z - _dw20_term_z];
+
+// Height of a tab's wing stop above the deck, for a given blade_depth.
+function dewalt_20v_tab_stop(tab = dewalt_tab_6_3(), blade_depth = 7.5) =
+    struct_val(tab, "blade_l") - blade_depth;
+
+// =============================================================================
+//  Pocket
+// =============================================================================
+
+// The pack's swept volume (space it occupies + space it slides through). A
+// single closed solid; difference() it out of your body.
+//   clearance      added on every face. 0 reproduces the dock, which already
+//                  carries DeWalt's running clearance; 0.1-0.2 for FDM slop.
+//   front_extend   how far the pocket runs out past the entry face
+//   bottom_extend  how far it runs below the mating face
+//   entry_chamfer  45 deg lead-in at the entry face (not in the dock; 0 = off)
+//   lead_in        the dock's own mouth reliefs
+module dewalt_20v_negative(clearance = 0, front_extend = 1.83, bottom_extend = 4.078,
+                           entry_chamfer = 1.2, lead_in = true,
                            anchor = "step", spin = 0, orient = UP) {
-    c   = clearance;
-    c45 = c * sqrt(2);                                  // for 45 deg faces
-    cr  = c * sqrt(1 + latch_ramp_slope * latch_ramp_slope);
+    c = clearance;
+    zf = _dw20_entry_face_z + front_extend;
+    yb = _dw20_slot_floor_y - bottom_extend;
+    ch = max(entry_chamfer, 0);
 
-    zb = back_stop_z     - c;
-    zf = front_extend_z;
-    xs = slot_half_x     + c;
-    xm = rail_mid_half_x + c;
-    xr = rail_half_x     + c;
-    yt = rail_top_y      + c;
+    // bounding box in the measurement frame, for attachable()
+    lo = [-(_dw20_rail_half_x + c + ch), yb, _dw20_back_stop_z - c];
+    hi = [  _dw20_rail_half_x + c + ch,
+            max(_dw20_latch_top_y + c, _dw20_deck_y + c + ch), zf];
 
-    // ---- bounding box, computed (it moves with the TUNE values) -------------
-    // Extents are worked out in the measurement frame, then mapped to the
-    // emitted Z-up frame by _zup(): [x, y, z] -> [x, -z, y].
-    _ch   = max(entry_chamfer, 0);
-    _xmax = xr + _ch;
-    _ymin = bottom_extend_y;
-    _ymax = max(latch_top_y + c,
-                rail_top_y + _ch,
-                terminal_bore ? terminal_bore_top_y : terminal_slot_top_y);
+    _dw20_place(lo, hi, anchor, spin, orient)
+        _dw20_negative(c, zf, yb, ch, lead_in);
+}
 
-    _size = [2 * _xmax, zf - zb, _ymax - _ymin];        // X, Y=length, Z=height
-    _cen  = [0, -(zb + zf) / 2, (_ymin + _ymax) / 2];   // centre, Z-up frame
-    _tz   = (terminal_zone_z[0] + terminal_zone_z[1]) / 2;
+// =============================================================================
+//  Terminal seats
+// =============================================================================
 
-    _anchors = [
-        named_anchor("step",       _zup([0, 0, 0])                       - _cen, UP,    0),
-        named_anchor("mouth",      _zup([0, slot_floor_y, entry_face_z]) - _cen, DOWN,  0),
-        named_anchor("backstop",   _zup([0, slot_floor_y, back_stop_z])  - _cen, DOWN,  0),
-        named_anchor("deck",       _zup([0, rail_top_y, _tz])            - _cen, UP,    0),
-        named_anchor("latch-face", _zup([0, rail_top_y, latch_face_z])   - _cen, FRONT, 0),
-        named_anchor("terminal-l", _zup([-abs(terminal_slot_x[0]),
-                                    terminal_slot_top_y, _tz])           - _cen, UP,    0),
-        named_anchor("terminal-r", _zup([ abs(terminal_slot_x[0]),
-                                    terminal_slot_top_y, _tz])           - _cen, UP,    0),
+// Cut for both terminal tabs. Each tab goes in from ABOVE, tip first: the blade
+// passes a slot through the deck and reaches blade_depth into the pack; the
+// wings land on the slat around the slot (the stop); the lance springs into a
+// window beside the slot (the catch). That window runs out through the deck,
+// so with the pack out, a small screwdriver pushed up along the blade from the
+// pocket presses the lance flat to release the tab.
+//   tab          from dewalt_tab_6_3()
+//   blade_depth  how far the blade reaches below the pack's deck. Must be
+//                <= dewalt_tab_max_depth(tab). MEASURE your pack's slots.
+//   barrel_out   crimp barrels face away from the centreline (else toward it)
+//   body_h       height of the clearance above the wings (barrel + wire);
+//                runs out of your body's top if you make it tall
+//   clearance    fit clearance on the tab
+module dewalt_20v_terminal_cut(tab = dewalt_tab_6_3(), blade_depth = 7.5,
+                               barrel_out = true, body_h = 25, clearance = 0.15,
+                               anchor = "step", spin = 0, orient = UP) {
+    assert(blade_depth <= dewalt_tab_max_depth(tab),
+           str("blade_depth ", blade_depth, " would put the lance inside the pack; max ",
+               dewalt_tab_max_depth(tab)));
+    ys = _dw20_deck_y + struct_val(tab, "blade_l") - blade_depth;   // wing stop
+    half = max(struct_val(tab, "wing_w"), struct_val(tab, "body_w")) / 2 + 1;
+    reach = struct_val(tab, "blade_t") / 2 + struct_val(tab, "body_t") + 1;
+
+    lo = [-(_dw20_term_x + reach), _dw20_deck_y - blade_depth - 1, _dw20_term_z - half];
+    hi = [  _dw20_term_x + reach,  ys + body_h,                    _dw20_term_z + half];
+
+    _dw20_place(lo, hi, anchor, spin, orient)
+        for (sx = [-1, 1])
+            _dw20_terminal(tab, sx * _dw20_term_x, barrel_out ? sx : -sx,
+                           ys, blade_depth, body_h, clearance);
+}
+
+// =============================================================================
+//  Internals
+// =============================================================================
+
+// Measurement frame -> emitted Z-up frame: [x, y, z] -> [x, -z, y].
+function _dw20_zup(p) = [p[0], -p[2], p[1]];
+
+// Wraps geometry built in the measurement frame: rotates it Z-up and makes it
+// attachable with the shared named anchors. The anchors are positions in the
+// measurement frame, so every module that uses this lines up with every other
+// for the same anchor name, whatever its own bounding box.
+module _dw20_place(lo, hi, anchor, spin, orient) {
+    cen  = _dw20_zup((lo + hi) / 2);
+    size = [hi[0] - lo[0], hi[2] - lo[2], hi[1] - lo[1]];
+    a = function(p) _dw20_zup(p) - cen;
+    anchors = [
+        named_anchor("step",       a([0, 0, 0]),                                              UP),
+        named_anchor("mouth",      a([0, _dw20_slot_floor_y, _dw20_entry_face_z]),            DOWN),
+        named_anchor("backstop",   a([0, _dw20_slot_floor_y, _dw20_back_stop_z]),             DOWN),
+        named_anchor("deck",       a([0, _dw20_deck_y, _dw20_term_z]),                        UP),
+        named_anchor("latch-face", a([0, _dw20_deck_y, _dw20_latch_face_z]),                  FRONT),
+        named_anchor("terminal-l", a([-_dw20_term_x, _dw20_deck_y, _dw20_term_z]),            UP),
+        named_anchor("terminal-r", a([ _dw20_term_x, _dw20_deck_y, _dw20_term_z]),            UP),
     ];
+    attachable(anchor, spin, orient, size = size, anchors = anchors) {
+        translate(-cen) rot([90, 0, 0]) children();
+        union() {}
+    }
+}
 
-    attachable(anchor, spin, orient, size = _size, anchors = _anchors) {
-    translate(-_cen) rot([90, 0, 0]) union() {
-        // ---- rail band -----------------------------------------------------
-        // Plan profile, back to front: narrow nose, 45 deg widening, step out
-        // to full flange width, then straight out the front.
-        _band([
-            [xs, zb                  ],
-            [xs, rail_nose_back_z  - c],
-            [xm, rail_nose_front_z - c],
-            [xm, rail_step_z       - c],
-            [xr, rail_step_z       - c],
-            [xr, zf                  ],
-        ], rail_floor_y - c, yt);
+module _dw20_negative(c, zf, yb, ch, lead_in) {
+    c45 = c * sqrt(2);
+    zb = _dw20_back_stop_z - c;
+    xs = _dw20_slot_half_x + c;
+    xm = _dw20_rail_mid_half_x + c;
+    xr = _dw20_rail_half_x + c;
+    yt = _dw20_deck_y + c;
 
-        // ---- lower slot ----------------------------------------------------
-        _band([
-            [xs, zb                ],
-            [xs, flare_front_z - c],
-            [xr, flare_front_z - c],
-            [xr, zf                ],
-        ], bottom_extend_y, rail_floor_y + c);
+    union() {
+        // rail band: narrow nose, 45 deg widening, step out, straight out the front
+        _dw20_band([
+            [xs, zb],
+            [xs, _dw20_rail_nose_back  - c],
+            [xm, _dw20_rail_nose_front - c],
+            [xm, _dw20_rail_step_z     - c],
+            [xr, _dw20_rail_step_z     - c],
+            [xr, zf],
+        ], _dw20_rail_floor_y - c, yt);
 
-        // ---- lower-slot mouth chamfer --------------------------------------
-        // Flares only at the bottom of the neck, and only over this Z window.
+        // lower slot (the pack's neck)
+        _dw20_band([
+            [xs, zb],
+            [xs, _dw20_flare_front_z - c],
+            [xr, _dw20_flare_front_z - c],
+            [xr, zf],
+        ], yb, _dw20_rail_floor_y + c);
+
         if (lead_in) {
-            cy = chamfer_start_y + c45 - c;   // meets the band flush
-            d  = cy - slot_floor_y;
-            translate([0, 0, flare_back_z - c])
-                linear_extrude(flare_front_z - flare_back_z + c)
+            // 45 deg chamfer along the neck's bottom corners
+            cy = _dw20_chamfer_start_y + c45 - c;
+            d  = cy - _dw20_slot_floor_y;
+            translate([0, 0, _dw20_flare_back_z - c])
+                linear_extrude(_dw20_flare_front_z - _dw20_flare_back_z + c)
                     polygon([
-                        [-xs,     cy             ],
-                        [ xs,     cy             ],
-                        [ xs + d, slot_floor_y   ],
-                        [ xs + d, bottom_extend_y],
-                        [-xs - d, bottom_extend_y],
-                        [-xs - d, slot_floor_y   ],
+                        [-xs, cy], [xs, cy],
+                        [xs + d, _dw20_slot_floor_y], [xs + d, yb],
+                        [-xs - d, yb], [-xs - d, _dw20_slot_floor_y],
                     ]);
-
-            // Ramp easing the neck out to full flange width under the flange.
-            cm = c * sqrt(1 + mouth_ramp_slope * mouth_ramp_slope);
-            ey = mouth_ramp_end_y - c;
-            translate([-xr, 0, 0])
-                rot([90, 0, 90])
-                    linear_extrude(2 * xr)
-                        polygon([
-                            [rail_floor_y + c, mouth_ramp_top_z - cm],
-                            [rail_floor_y + c, flare_front_z        ],
-                            [ey,               flare_front_z        ],
-                            [ey, mouth_ramp_top_z - cm
-                                 + mouth_ramp_slope * (rail_floor_y + c - ey)],
-                        ]);
-        }
-
-        // ---- terminal blades -----------------------------------------------
-        // Rooted down at rail_floor_y so they are solidly embedded in the rail
-        // band rather than merely touching it on a coincident face.
-        for (tx = terminal_slot_x)
-            translate([tx,
-                       (rail_floor_y + terminal_slot_top_y) / 2,
-                       (terminal_zone_z[0] + terminal_zone_z[1]) / 2])
-                cuboid([terminal_slot_w + 2 * c,
-                        terminal_slot_top_y - rail_floor_y + 2 * c,
-                        terminal_zone_z[1] - terminal_zone_z[0] + 2 * c]);
-
-        // ---- latch catch ----------------------------------------------------
-        _latch(c, c45, cr);
-
-        // ---- ADDED: spade-terminal / wire bores -----------------------------
-        // Starts at terminal_slot_top_y so the slat below it survives intact.
-        if (terminal_bore)
-            for (tx = terminal_slot_x)
-                translate([tx, terminal_slot_top_y,
-                           (terminal_zone_z[0] + terminal_zone_z[1]) / 2])
-                    rot([-90, 0, 0])
-                        cylinder(h = terminal_bore_top_y - terminal_slot_top_y,
-                                 d = terminal_bore_d + 2 * c, $fn = 64);
-
-        // ---- ADDED: 45 deg insertion lead-in at the mouth --------------------
-        // Forward of entry_face_z the pocket is simply oversized by the chamfer.
-        if (entry_chamfer > 0) {
-            ch = entry_chamfer;
-            yc = (rail_top_y + bottom_extend_y) / 2;
-            h0 = rail_top_y - bottom_extend_y;
-
-            translate([0, yc, entry_face_z - ch])
-                prismoid(size1 = [2 * xr,        h0     ],
-                         size2 = [2 * (xr + ch), h0 + ch],
-                         h = ch, shift = [0, ch / 2], anchor = BOTTOM);
-
-            translate([0, yc + ch / 2, (entry_face_z + zf) / 2])
-                cuboid([2 * (xr + ch), h0 + ch, zf - entry_face_z]);
-        }
-    }
-        children();
-    }
-}
-
-// -----------------------------------------------------------------------------
-//  helpers
-// -----------------------------------------------------------------------------
-
-// Map a point from the measurement frame (Y-up, STEP) to the emitted Z-up
-// frame. Must stay in step with the rot([90,0,0]) applied to the geometry.
-function _zup(p) = [p[0], -p[2], p[1]];
-
-// Extrude a plan-view (X,Z) half-profile, mirrored about X = 0, between two Y.
-// rot([-90,0,0]) maps the extrusion axis to +Y and the profile to the XZ plane.
-module _band(half_profile, y0, y1) {
-    pts = concat(
-        half_profile,
-        [for (i = [len(half_profile) - 1 : -1 : 0])
-            [-half_profile[i][0], half_profile[i][1]]]
-    );
-    translate([0, y0, 0])
-        rot([-90, 0, 0])
-            linear_extrude(y1 - y0)
-                polygon([for (p = pts) [p[0], -p[1]]]);
-}
-
-// Latch catch. Profile drawn in (Y,Z); rot([90,0,90]) maps the extrusion axis
-// to +X, the profile's first axis to +Y and its second to +Z. Rooted at
-// rail_floor_y so it is embedded in the rail band, not merely abutting it.
-module _latch(c, c45, cr) {
-    zback = latch_back_z  - c;
-    zface = latch_face_z  + c;
-    ytop  = latch_top_y   + c;
-
-    ry0 = latch_ramp_start_y + (cr - c) / latch_ramp_slope;  // ramp leaves wall
-    fy0 = latch_face_top_y   + (c45 - c);                    // face starts chamfer
-
-    z_ramp_top = latch_back_z - cr + latch_ramp_slope * (ytop - latch_ramp_start_y);
-    z_face_top = latch_face_z + c45 - latch_face_slope * (ytop - latch_face_top_y);
-
-    translate([-latch_half_x - c, 0, 0])
-        rot([90, 0, 90])
-            linear_extrude(2 * (latch_half_x + c))
+            // ramp easing the neck out to full flange width under the flange
+            cm = c * sqrt(1 + _dw20_mouth_ramp_slope ^ 2);
+            ey = _dw20_mouth_ramp_end_y - c;
+            translate([-xr, 0, 0]) rot([90, 0, 90]) linear_extrude(2 * xr)
                 polygon([
-                    [rail_floor_y, zback     ],
-                    [rail_floor_y, zface     ],
-                    [fy0,          zface     ],
-                    [ytop,         z_face_top],
-                    [ytop,         z_ramp_top],
-                    [ry0,          zback     ],
+                    [_dw20_rail_floor_y + c, _dw20_mouth_ramp_top_z - cm],
+                    [_dw20_rail_floor_y + c, _dw20_flare_front_z],
+                    [ey,                     _dw20_flare_front_z],
+                    [ey, _dw20_mouth_ramp_top_z - cm
+                         + _dw20_mouth_ramp_slope * (_dw20_rail_floor_y + c - ey)],
                 ]);
+        }
+
+        _dw20_latch(c, c45);
+
+        // ADDED: 45 deg lead-in at the entry face; oversized in front of it
+        if (ch > 0) {
+            yc = (_dw20_deck_y + yb) / 2;
+            h0 = _dw20_deck_y - yb;
+            translate([0, yc, _dw20_entry_face_z - ch])
+                prismoid(size1 = [2 * xr, h0], size2 = [2 * (xr + ch), h0 + ch],
+                         h = ch, shift = [0, ch / 2], anchor = BOTTOM);
+            if (zf > _dw20_entry_face_z)
+                translate([0, yc + ch / 2, (_dw20_entry_face_z + zf) / 2])
+                    cuboid([2 * (xr + ch), h0 + ch, zf - _dw20_entry_face_z]);
+        }
+    }
 }
 
-// =============================================================================
-//  No top-level geometry below this line -- on purpose.
-//
-//  This file is meant to live in your OpenSCAD library folder and be pulled in
-//  with `include <dewalt_20v_negative.scad>`. `include` executes the file, so
-//  ANY top-level geometry here would be injected into every model that
-//  includes it. (`use` would avoid that, but `use` does not import top-level
-//  variables, so the whole TUNE block would arrive as undef and the module
-//  would render nothing. include is the only workable option, hence this rule.)
-//
-//  The demo/test body that used to sit here now lives in demo.scad.
-// =============================================================================
+// Latch catch: 1.050-slope cam ramp at the back, retention face at the front.
+// Profile drawn in (Y, Z), extruded along X. Rooted at the flange floor so it
+// is embedded in the rail band, not just touching it.
+module _dw20_latch(c, c45) {
+    cr = c * sqrt(1 + _dw20_latch_ramp_slope ^ 2);
+    zback = _dw20_latch_back_z - c;
+    zface = _dw20_latch_face_z + c;
+    ytop  = _dw20_latch_top_y + c;
+    ry0 = _dw20_latch_ramp_y0 + (cr - c) / _dw20_latch_ramp_slope;
+    fy0 = _dw20_latch_face_top_y + (c45 - c);
+    z_ramp_top = _dw20_latch_back_z - cr + _dw20_latch_ramp_slope * (ytop - _dw20_latch_ramp_y0);
+    z_face_top = _dw20_latch_face_z + c45 - _dw20_latch_face_slope * (ytop - _dw20_latch_face_top_y);
+    translate([-_dw20_latch_half_x - c, 0, 0]) rot([90, 0, 90])
+        linear_extrude(2 * (_dw20_latch_half_x + c))
+            polygon([
+                [_dw20_rail_floor_y, zback], [_dw20_rail_floor_y, zface],
+                [fy0, zface], [ytop, z_face_top],
+                [ytop, z_ramp_top], [ry0, zback],
+            ]);
+}
+
+// One terminal seat, measurement frame: blade thickness along X, blade width
+// along Z (the slide axis), Y up. s = side the crimp barrel faces (+1 = +X).
+module _dw20_terminal(tab, x0, s, ys, depth, body_h, c) {
+    v = function(k) struct_val(tab, k);
+    t  = v("blade_t");
+    ls = v("lance_same_side") ? s : -s;           // side the lance sticks out
+    yl = ys - (v("blade_l") - v("lance_tip"));    // lance tip = window's top edge
+    yd = _dw20_deck_y;
+
+    // box from x-offsets a..b off the blade centre (on side `side`), y0..y1,
+    // z half-width hz
+    module box(side, a, b, y0, y1, hz)
+        translate([x0 + side * (a + b) / 2, (y0 + y1) / 2, _dw20_term_z])
+            cube([abs(b - a), y1 - y0, 2 * hz], center = true);
+
+    union() {
+        // blade slot through the slat, and on down into the pack
+        box(1, -t / 2 - c, t / 2 + c, yd - depth - 1, ys + 0.01, v("blade_w") / 2 + c);
+        // lance window + release slot: beside the blade on the lance side,
+        // from below the deck up to the lance tip (its top edge is the catch)
+        box(ls, t / 2 - 0.01, t / 2 + v("lance_out") + 0.3,
+            yd - 1, yl, v("lance_w") / 2 + 0.4);
+        // above the stop: wings, then neck + barrel + wire on the barrel side,
+        // and room for the sprung lance on the way in
+        box(1, -t / 2 - c - 0.1, t / 2 + c + 0.1, ys, ys + body_h, v("wing_w") / 2 + c + 0.15);
+        box(s, -t / 2 - c, t / 2 + v("body_t") + c, ys, ys + body_h, v("body_w") / 2 + c);
+        box(ls, t / 2 - 0.01, t / 2 + v("lance_out") + 0.3,
+            ys - 0.01, ys + body_h, v("lance_w") / 2 + 0.4);
+    }
+}
+
+// Extrude a plan-view (X, Z) half-profile, mirrored about X = 0, between two Y.
+module _dw20_band(half_profile, y0, y1) {
+    pts = concat(half_profile,
+                 [for (i = [len(half_profile) - 1 : -1 : 0])
+                     [-half_profile[i][0], half_profile[i][1]]]);
+    translate([0, y0, 0]) rot([-90, 0, 0]) linear_extrude(y1 - y0)
+        polygon([for (p = pts) [p[0], -p[1]]]);
+}
+
+// No top-level geometry below this line: include executes the file, so any
+// would land in every model that includes it.
