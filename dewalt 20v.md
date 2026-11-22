@@ -1072,14 +1072,16 @@ The tab goes in from **above, tip first** (the way housings take it):
 
 ### Constraints
 
-- **Everything below the deck must be plain blade.** The lance and its window
-  must stay in the adapter, or the sprung lance would jam in the pack's slot.
-  So `blade_depth <= lance_root − 0.5` = **7.7 mm** for this tab
-  (`dewalt_tab_max_depth()`), asserted. Default 7.5.
-- **MEASURE** how deep the pack's terminal slots take a blade. If it is less
-  than 7.5, lower `blade_depth` (the slat just gets thicker). If the pack needs
-  more than 7.7, this tab cannot do it without trimming the tip, and a different
-  tab is needed.
+- **How deep:** DeWalt tools' blades mostly stick out ~10 mm below the deck,
+  some more (observed on several tools, 2026-11). Use that, not the dock.
+- **The lance and the pack.** Ideally everything below the deck is plain blade,
+  which with this tab means `blade_depth <= lance_root − 0.5` = **7.7 mm**
+  (`dewalt_tab_max_depth()`). Deeper, the lance's root goes into the pack: at
+  10 mm the bottom 1.8 mm of lance is below the deck, sticking out up to
+  **0.4 mm** (`dewalt_tab_lance_in_pack()`), right at the mouth of the pack's
+  slot. The module refuses that unless you allow it with `max_lance_in_pack`;
+  the Huskie adapter allows 0.5 for its 10 mm blades. Check it on a real pack
+  first: slide one on with the tab seated and feel for a catch.
 - The catch is thin: lance tip to wing underside is 14.0 − 13.6 = **0.4 mm**,
   per the measurement. That is the plastic the lance catches on. Re-measure the
   lance tip if seats let go.

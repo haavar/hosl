@@ -104,9 +104,16 @@ function dewalt_tab_6_3(
     "body_w", body_w, "body_t", body_t, "body_l", body_l,
 ]);
 
-// Deepest the blade may reach into the pack: everything below the deck must be
-// plain blade, so the lance and its window stay in the adapter.
+// Deepest the blade may reach into the pack with only plain blade below the
+// deck (the lance and its window stay in the adapter).
 function dewalt_tab_max_depth(tab, margin = 0.5) = struct_val(tab, "lance_root") - margin;
+
+// How far the sprung lance sticks out of the blade at the deck, for a given
+// blade_depth: 0 while the lance root stays above the deck, then rising
+// linearly from the root toward lance_out at the lance tip.
+function dewalt_tab_lance_in_pack(tab, blade_depth) =
+    let(r = struct_val(tab, "lance_root"), t = struct_val(tab, "lance_tip"))
+    blade_depth <= r ? 0 : struct_val(tab, "lance_out") * (blade_depth - r) / (t - r);
 
 // Height of the pack's top deck above the mating face (the face your body's
 // underside sits on): the pocket's ceiling, 10.422.
@@ -161,18 +168,28 @@ module dewalt_20v_negative(clearance = 0, front_extend = 1.83, bottom_extend = 4
 // so with the pack out, a small screwdriver pushed up along the blade from the
 // pocket presses the lance flat to release the tab.
 //   tab          from dewalt_tab_6_3()
-//   blade_depth  how far the blade reaches below the pack's deck. Must be
-//                <= dewalt_tab_max_depth(tab). MEASURE your pack's slots.
+//   blade_depth  how far the blade reaches below the pack's deck (DeWalt tools
+//                are mostly ~10). Past dewalt_tab_max_depth(tab) the root of
+//                the lance goes into the pack too: see max_lance_in_pack.
+//   max_lance_in_pack  how far the lance may stick out of the blade at the
+//                deck (dewalt_tab_lance_in_pack()). 0 = plain blade only.
 //   barrel_out   crimp barrels face away from the centreline (else toward it)
 //   body_h       height of the clearance above the wings (barrel + wire);
 //                runs out of your body's top if you make it tall
 //   clearance    fit clearance on the tab
 module dewalt_20v_terminal_cut(tab = dewalt_tab_6_3(), blade_depth = 7.5,
+                               max_lance_in_pack = 0,
                                barrel_out = true, body_h = 25, clearance = 0.15,
                                anchor = "step", spin = 0, orient = UP) {
-    assert(blade_depth <= dewalt_tab_max_depth(tab),
-           str("blade_depth ", blade_depth, " would put the lance inside the pack; max ",
+    assert(dewalt_tab_lance_in_pack(tab, blade_depth) <= max_lance_in_pack + 1e-6,
+           str("blade_depth ", blade_depth, " puts ",
+               dewalt_tab_lance_in_pack(tab, blade_depth),
+               " mm of sprung lance into the pack (max_lance_in_pack = ",
+               max_lance_in_pack, "); plain blade only up to ",
                dewalt_tab_max_depth(tab)));
+    assert(struct_val(tab, "blade_l") - blade_depth > struct_val(tab, "blade_l")
+                                                    - struct_val(tab, "lance_tip") + 0.5,
+           "blade_depth leaves no slat for the lance to catch on");
     ys = _dw20_deck_y + struct_val(tab, "blade_l") - blade_depth;   // wing stop
     half = max(struct_val(tab, "wing_w"), struct_val(tab, "body_w")) / 2 + 1;
     reach = struct_val(tab, "blade_t") / 2 + struct_val(tab, "body_t") + 1;
